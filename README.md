@@ -42,8 +42,8 @@ Each tool can be triggered from the address bar without opening the page first.
 1. Open the tool and expand **Settings**.
 2. Copy the **Address-bar shortcut URL**. It looks like `file:///.../jira-open.html?t=%s`.
 3. In Chrome, go to **Settings → Search engine → Manage search engines and site search → Site search → Add**.
-4. Give it a name, a shortcut (for example `j` for Jira and `pr` for PRs) and paste the URL.
-5. Type `j ABC-123` or `pr ABC-123` in the address bar.
+4. Give it a name, a shortcut and paste the URL. Single letters are quickest to type: `j` for Jira and `g` for GitHub PRs.
+5. Type `j ABC-123` or `g ABC-123` in the address bar. With a default project key set, `j 123` and `g 123` work too.
 
 Other browsers that support custom search keywords (Firefox bookmarks with a keyword, Edge, Arc) work the same way with the same URL.
 
