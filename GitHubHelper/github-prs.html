@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Find PRs for ticket</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Favicon: green tile with a white pull-request glyph, inline so the file stays self-contained. -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f883d'/%3E%3Cg fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10' cy='8.5' r='2.5'/%3E%3Ccircle cx='10' cy='23.5' r='2.5'/%3E%3Ccircle cx='22' cy='23.5' r='2.5'/%3E%3Cpath d='M10 11v10M22 21v-8.5a3 3 0 0 0-3-3h-4M17 7l-2.5 2.5L17 12'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: light dark; --accent: #1f883d; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: Canvas; color: CanvasText;
+  }
+  main { width: min(440px, 92vw); }
+  h1 { font-size: 1.1rem; font-weight: 600; margin: 0 0 12px; }
+  #go { display: flex; gap: 8px; }
+  input {
+    font: inherit; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+    background: Field; color: FieldText; width: 100%;
+  }
+  #ticket { font-size: 1.3rem; text-transform: uppercase; letter-spacing: .02em; }
+  button {
+    font: inherit; padding: 10px 16px; border-radius: 8px; border: 0;
+    background: var(--accent); color: white; cursor: pointer; white-space: nowrap;
+  }
+  .hint { font-size: .85rem; opacity: .65; margin: 8px 0 0; min-height: 1.2em; overflow-wrap: anywhere; }
+  .error { color: #d33; opacity: 1; }
+  details { margin-top: 12px; font-size: .9rem; }
+  summary { cursor: pointer; opacity: .7; }
+  label { display: block; margin: 12px 0 4px; }
+  .check { display: flex; align-items: center; gap: 8px; }
+  .check input { width: auto; }
+  [hidden] { display: none !important; }
+  .banner {
+    position: fixed; top: 0; left: 0; right: 0; margin: 0; padding: 8px 16px;
+    font-size: .85rem; text-align: center; background: #fff3c4; color: #5c4600;
+  }
+  .intro { margin: 0 0 8px; opacity: .75; }
+  .upper { text-transform: uppercase; }
+  .settings-form button { margin-top: 8px; }
+  .copy-row { display: flex; gap: 8px; }
+  #shortcut { font-family: ui-monospace, Menlo, monospace; font-size: .8rem; }
+  .history { margin-top: 20px; }
+  .history-head { display: flex; justify-content: space-between; align-items: baseline; font-size: .85rem; opacity: .7; }
+  .history-head button { background: none; color: inherit; padding: 0; font-size: .85rem; text-decoration: underline; }
+  .history ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+  .history li {
+    display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px;
+  }
+  .history li:hover { background: color-mix(in srgb, CanvasText 6%, transparent); }
+  .history a { font-weight: 600; color: var(--accent); text-decoration: none; }
+  .history a:hover { text-decoration: underline; }
+  .history time { font-size: .8rem; opacity: .6; margin-left: auto; }
+  .history .remove {
+    background: none; color: inherit; opacity: 0; padding: 0 4px; font-size: 1rem; line-height: 1;
+  }
+  .history li:hover .remove, .history .remove:focus { opacity: .5; }
+  .history .empty { font-size: .85rem; opacity: .5; padding: 6px 8px; }
+</style>
+</head>
+<body>
+<p id="no-storage" class="banner" hidden>This browser won't let the page save settings or history,
+  so they last only until you close it. Try opening the file in another browser.</p>
+
+<!-- First run: shown until a repository or organisation is saved. -->
+<main id="setup" hidden>
+  <h1>Set up PR finder</h1>
+  <p class="intro">Tell this page which GitHub repos to search. Settings are saved in this browser only.</p>
+  <form id="setup-form" class="settings-form">
+    <label for="setup-scope">Repository or organisation</label>
+    <input id="setup-scope" name="scope" required placeholder="acme/app, or acme for every repo">
+    <label for="setup-project">Default project key (optional, lets you type just the number)</label>
+    <input id="setup-project" name="project" placeholder="ABC" class="upper">
+    <p class="hint" data-error></p>
+    <button>Save and continue</button>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <h1>Find PRs for ticket</h1>
+  <form id="go">
+    <input id="ticket" autocomplete="off" spellcheck="false" placeholder="ABC-123 or 123">
+    <button>Show PRs</button>
+  </form>
+  <p id="hint" class="hint"></p>
+  <details id="settings">
+    <summary>Settings</summary>
+    <form id="settings-form" class="settings-form">
+      <label for="scope">Repository or organisation</label>
+      <input id="scope" name="scope" required placeholder="acme/app, or acme for every repo">
+      <p class="hint">Separate several with commas. For GitHub Enterprise, start with the host,
+        like <code>github.acme.com/acme/app</code>.</p>
+      <label for="project">Default project key (used when you type only a number)</label>
+      <input id="project" name="project" placeholder="ABC" class="upper">
+      <label class="check"><input type="checkbox" id="open-only" name="openOnly"> Open PRs only</label>
+      <p class="hint" data-error></p>
+      <button>Save</button>
+    </form>
+    <label for="shortcut">Address-bar shortcut URL</label>
+    <div class="copy-row">
+      <input id="shortcut" readonly>
+      <button type="button" id="copy-shortcut">Copy</button>
+    </div>
+    <p class="hint">In Chrome, add this under Settings → Search engine → Site search,
+      with a shortcut such as <code>pr</code>. Then type <code>pr ABC-123</code> in the address bar.</p>
+  </details>
+
+  <section class="history" id="history">
+    <div class="history-head">
+      <span>History</span>
+      <button type="button" id="clear">Clear</button>
+    </div>
+    <ul id="history-list"></ul>
+  </section>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  // Uses the browser's saved storage. Some browsers and previews block it for local files;
+  // then settings live in memory for this visit only, and a warning says so.
+  const store = (() => {
+    try {
+      const ls = window.localStorage;
+      ls.setItem('github-prs.test', '1');
+      ls.removeItem('github-prs.test');
+      return {
+        persistent: true,
+        get: k => ls.getItem('github-prs.' + k) || '',
+        set: (k, v) => ls.setItem('github-prs.' + k, v),
+      };
+    } catch {
+      const mem = {};
+      return {
+        persistent: false,
+        get: k => mem[k] || '',
+        set: (k, v) => { mem[k] = v; },
+      };
+    }
+  })();
+  $('no-storage').hidden = store.persistent;
+
+  // Accepts "acme/app", "acme", full or SSH repo URLs, and comma-separated lists.
+  // Returns { host, targets: ["acme/app", "acme"] } or null if anything is invalid.
+  // All entries share one host; a host given on any entry applies to all.
+  function parseScope(raw) {
+    const parts = raw.split(/[\s,]+/).filter(Boolean);
+    if (!parts.length) return null;
+    let host = 'github.com';
+    const targets = [];
+    for (let p of parts) {
+      p = p.replace(/^git@([^:]+):/i, '$1/').replace(/^https?:\/\//i, '').replace(/\.git$/i, '');
+      const segs = p.split('/').filter(Boolean);
+      if (segs.length && segs[0].includes('.')) host = segs.shift().toLowerCase();
+      const [owner, repo] = segs;
+      if (!owner || !/^[\w.-]+$/.test(owner) || (repo && !/^[\w.-]+$/.test(repo))) return null;
+      // A pasted PR or tree link has more segments; keep just owner/repo.
+      const t = repo ? `${owner}/${repo}` : owner;
+      if (!targets.includes(t)) targets.push(t);
+    }
+    return { host, targets };
+  }
+
+  function normaliseProject(raw) {
+    return raw.trim().toUpperCase().replace(/-+$/, '');
+  }
+
+  function showError(form, field, text) {
+    const error = form.querySelector('[data-error]');
+    error.textContent = text;
+    error.classList.add('error');
+    field.focus();
+  }
+
+  // Both the setup form and the Settings form save through here.
+  function handleSettingsForm(form, onSaved) {
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const scope = parseScope(form.elements.scope.value);
+      const project = normaliseProject(form.elements.project.value);
+      if (!scope) return showError(form, form.elements.scope, 'Enter a repo like acme/app, or an organisation like acme.');
+      if (project && !/^[A-Z][A-Z0-9_]+$/.test(project)) {
+        return showError(form, form.elements.project, 'Project keys are letters and numbers, like ABC.');
+      }
+      store.set('host', scope.host);
+      store.set('scope', scope.targets.join(', '));
+      store.set('project', project);
+      if (form.elements.openOnly) store.set('openOnly', form.elements.openOnly.checked ? '1' : '');
+      const error = form.querySelector('[data-error]');
+      error.textContent = '';
+      error.classList.remove('error');
+      onSaved(form);
+    });
+  }
+
+  handleSettingsForm($('setup-form'), () => {
+    // Came here from the address-bar shortcut before setup: carry on to that ticket.
+    if (pendingKey()) return goDirect();
+    showView();
+  });
+  handleSettingsForm($('settings-form'), form => {
+    form.querySelector('[data-error]').textContent = 'Saved.';
+    fillSettings();
+    renderHistory();
+    updateHint();
+  });
+
+  function scopeText() {
+    const host = store.get('host');
+    const scope = store.get('scope');
+    return host && host !== 'github.com' ? `${host}/${scope}` : scope;
+  }
+
+  function fillSettings() {
+    for (const [scope, project] of [['setup-scope', 'setup-project'], ['scope', 'project']]) {
+      $(scope).value = scopeText();
+      $(project).value = store.get('project');
+    }
+    $('open-only').checked = Boolean(store.get('openOnly'));
+    $('shortcut').value = location.href.split(/[?#]/)[0] + '?t=%s';
+  }
+
+  $('copy-shortcut').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('shortcut').value);
+    } catch {
+      $('shortcut').select();
+      document.execCommand('copy');
+    }
+    $('copy-shortcut').textContent = 'Copied';
+    setTimeout(() => { $('copy-shortcut').textContent = 'Copy'; }, 1500);
+  });
+
+  // Shows the setup screen until a scope is saved, then the ticket screen.
+  function showView() {
+    const configured = Boolean(store.get('scope'));
+    $('setup').hidden = configured;
+    $('app').hidden = !configured;
+    fillSettings();
+    if (configured) {
+      renderHistory();
+      updateHint();
+      $('ticket').focus();
+    } else {
+      $('setup-scope').focus();
+    }
+  }
+
+  $('ticket').addEventListener('input', updateHint);
+
+  // Turns "abc-123", "ABC 123", "123", a branch name or a pasted Jira URL into "ABC-123".
+  function parseKey(raw) {
+    const s = raw.trim().toUpperCase();
+    let m = s.match(/([A-Z][A-Z0-9_]+)[-\s]?(\d+)/);
+    if (m) return `${m[1]}-${m[2]}`;
+    m = s.match(/^\d+$/);
+    if (m && store.get('project')) return `${store.get('project')}-${s}`;
+    return null;
+  }
+
+  // One repo opens that repo's own PR list with the search filled in. Note it matches the
+  // key as a prefix, so ABC-12 also lists ABC-123. Several repos, or an organisation,
+  // have no single PR list, so they open GitHub's PR search, which matches exactly.
+  function prUrl(key) {
+    const host = store.get('host') || 'github.com';
+    const targets = store.get('scope').split(', ');
+    const state = store.get('openOnly') ? ' is:open' : '';
+    const q = `is:pr${state} "${key}" in:title sort:created-desc`;
+    if (targets.length === 1 && targets[0].includes('/')) {
+      return `https://${host}/${targets[0]}/pulls?q=${encodeURIComponent(q)}`;
+    }
+    const where = targets.map(t => (t.includes('/') ? 'repo:' : 'org:') + t).join(' ');
+    return `https://${host}/search?type=pullrequests&q=${encodeURIComponent(`${where} ${q}`)}`;
+  }
+
+  function updateHint() {
+    const hint = $('hint');
+    hint.classList.remove('error');
+    const key = parseKey($('ticket').value);
+    hint.textContent = key ? `PRs titled ${key} in ${scopeText()}` : '';
+  }
+
+  // History: newest first, one entry per ticket, [{ key, at }] where at is a timestamp in ms.
+  const HISTORY_MAX = 100;
+
+  function loadHistory() {
+    try { return JSON.parse(store.get('history') || '[]'); } catch { return []; }
+  }
+
+  function saveHistory(list) {
+    store.set('history', JSON.stringify(list.slice(0, HISTORY_MAX)));
+    renderHistory();
+  }
+
+  function remember(key) {
+    saveHistory([{ key, at: Date.now() }, ...loadHistory().filter(h => h.key !== key)]);
+  }
+
+  function ago(ms) {
+    const s = Math.round((Date.now() - ms) / 1000);
+    if (s < 60) return 'just now';
+    const m = Math.round(s / 60); if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60); if (h < 24) return `${h} h ago`;
+    const d = Math.round(h / 24); if (d < 7) return `${d} d ago`;
+    return new Date(ms).toLocaleDateString();
+  }
+
+  function renderHistory() {
+    const list = $('history-list');
+    const items = loadHistory();
+    list.replaceChildren();
+    $('clear').hidden = !items.length;
+    if (!items.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'Tickets you look up will show here.';
+      list.append(li);
+      return;
+    }
+    for (const { key, at } of items) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = prUrl(key);
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = key;
+      a.addEventListener('click', () => remember(key));
+      const time = document.createElement('time');
+      time.dateTime = new Date(at).toISOString();
+      time.title = new Date(at).toLocaleString();
+      time.textContent = ago(at);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'remove';
+      remove.title = `Remove ${key} from history`;
+      remove.textContent = '×';
+      remove.addEventListener('click', () => saveHistory(loadHistory().filter(h => h.key !== key)));
+      li.append(a, time, remove);
+      list.append(li);
+    }
+  }
+
+  $('clear').addEventListener('click', () => {
+    if (confirm('Clear all ticket history?')) saveHistory([]);
+  });
+
+  // Opens the PR list in a new tab. Runs inside the submit handler, so browsers treat it
+  // as a user action and don't block it as a pop-up.
+  $('go').addEventListener('submit', e => {
+    e.preventDefault();
+    const hint = $('hint');
+    const key = parseKey($('ticket').value);
+    if (!key) {
+      hint.textContent = store.get('project') ? "That doesn't look like a ticket key." : 'Type a full key like ABC-123, or set a default project.';
+      hint.classList.add('error');
+      return;
+    }
+    remember(key);
+    window.open(prUrl(key), '_blank', 'noopener');
+    $('ticket').value = '';
+    updateHint();
+  });
+
+  // ?t=ABC-123 redirects straight to the PR list in the same tab (for address-bar shortcuts).
+  // If setup isn't done yet, the setup screen shows first and the redirect happens after saving.
+  function pendingKey() {
+    const t = new URLSearchParams(location.search).get('t');
+    return t && parseKey(t);
+  }
+
+  function goDirect() {
+    const key = pendingKey();
+    remember(key);
+    location.replace(prUrl(key));
+  }
+
+  // Keep the "x min ago" labels current, and follow changes made in other tabs.
+  setInterval(renderHistory, 60_000);
+  window.addEventListener('storage', showView);
+
+  if (store.get('scope') && pendingKey()) goDirect();
+  else showView();
+</script>
+</body>
+</html>
