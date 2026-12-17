@@ -60,3 +60,7 @@ git -C /path/to/project-tools pull
 ```
 
 Reload the open tabs afterwards. Settings and history are kept because the file path does not change.
+
+## License
+
+MIT. Anyone can use, copy, change and share the code. See [LICENSE](LICENSE).
